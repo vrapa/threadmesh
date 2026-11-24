@@ -6,6 +6,10 @@ namespace ThreadMesh\Imap;
 
 use Throwable;
 use ThreadMesh\Contract\HistoricalSourceConnector;
+use ThreadMesh\Contract\MailFolderSource;
+use ThreadMesh\Domain\FolderPage;
+use ThreadMesh\Domain\MailFolder;
+use ThreadMesh\Imap\Client\WebklexImapGateway;
 use ThreadMesh\Domain\ConnectionTestResult;
 use ThreadMesh\Domain\HistoricalSyncRequest;
 use ThreadMesh\Domain\HistoricalSyncResult;
@@ -21,7 +25,7 @@ use ThreadMesh\Imap\Cursor\ImapCursor;
 use ThreadMesh\Imap\Cursor\ImapCursorCodec;
 use ThreadMesh\Imap\Mapping\MessageMapper;
 
-final class ImapConnector implements HistoricalSourceConnector
+final class ImapConnector implements HistoricalSourceConnector, MailFolderSource
 {
     public function __construct(
         private readonly ImapConfiguration $configuration,
@@ -56,6 +60,51 @@ final class ImapConnector implements HistoricalSourceConnector
             static fn ($folder): SourceStream => new SourceStream($folder->id, $folder->displayName),
             $this->gateway->folders(),
         );
+    }
+
+    public function mailFolders(): array
+    {
+        $gateway = $this->browseGateway();
+        return $gateway->mailFolders();
+    }
+
+    public function folderPage(string $folderId, ?int $uidValidity, ?int $olderBefore, ?int $newerAfter, int $limit): FolderPage
+    {
+        $gateway = $this->browseGateway();
+        $status = $gateway->status($folderId);
+        if ($uidValidity !== null && $status->uidValidity !== $uidValidity) {
+            throw new CursorInvalidException('IMAP UIDVALIDITY changed for this folder. The cached mailbox needs review.');
+        }
+        $messages = $gateway->browseMessages(
+            $folderId,
+            ($newerAfter ?? 0) + 1,
+            min($status->highestUid, ($olderBefore ?? PHP_INT_MAX) - 1),
+            $newerAfter !== null,
+            $limit + 1,
+        );
+        $visibleUids = $olderBefore === null ? $gateway->folderUids($folderId) : null;
+        if ($gateway->status($folderId)->uidValidity !== $status->uidValidity) {
+            throw new CursorInvalidException('IMAP UIDVALIDITY changed while reading this folder.');
+        }
+        return new FolderPage(
+            $status->uidValidity,
+            $status->highestUid,
+            array_map(
+                fn ($message) => $this->mapper->map($this->configuration->accountId, $folderId, $message, $status->uidValidity),
+                array_slice($messages, 0, $limit),
+            ),
+            count($messages) > $limit,
+            $visibleUids,
+        );
+    }
+
+    private function browseGateway(): WebklexImapGateway
+    {
+        if (!$this->gateway instanceof WebklexImapGateway) {
+            throw new TemporarySourceException('This IMAP gateway does not support mailbox browsing.');
+        }
+        $this->gateway->connect($this->configuration);
+        return $this->gateway;
     }
 
     public function initialize(SourceStream $stream): SyncCursor

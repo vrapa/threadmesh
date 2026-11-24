@@ -1,0 +1,18 @@
+:root { --tm-bg: #f3f6fb; --tm-ink: #172033; }
+body { background: var(--tm-bg); color: var(--tm-ink); }
+.navbar-brand { letter-spacing: -.03em; }
+.mail-card { border-left-width: .35rem !important; transition: transform .12s ease, box-shadow .12s ease; }
+.mail-card:hover { transform: translateY(-1px); box-shadow: 0 .5rem 1.25rem rgba(23, 32, 51, .08) !important; }
+.mail-card.border-warning { border-left-color: #fd7e14 !important; }
+.mail-meta { font-size: .875rem; }
+.summary { max-width: 68rem; }
+.message-frame { min-height: 32rem; background: white; }
+.mail-card .mail-link { min-width: 0; overflow-wrap: anywhere; }
+.mail-indent { width: .75rem; }
+.mail-nav-link { display: block; border: 0; border-radius: .375rem; padding: .4rem .65rem; background: transparent; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.mail-nav-link:hover, .mail-nav-link.active { background: #e7f0ff; color: #123c91; }
+.mail-nav-link:disabled { color: #657082; }
+.mail-thread-frame { min-height: 18rem; }
+.mail-editor { max-width: 48rem; }
+.mail-text { min-height: 8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mail-summary { cursor: pointer; overflow-wrap: anywhere; }

@@ -26,6 +26,7 @@ final class SqliteConnection
         $this->pdo->exec('PRAGMA journal_mode = WAL');
         $this->pdo->exec('PRAGMA busy_timeout = 5000');
         $this->migrate();
+        MailboxMigration::apply($this->pdo);
     }
 
     private function migrate(): void

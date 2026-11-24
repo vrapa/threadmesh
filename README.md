@@ -11,13 +11,13 @@ ThreadMesh is a self-hosted, API-first PHP toolkit for reading new IMAP email an
 - Framework-independent domain model and incremental synchronization services.
 - Read-only IMAP synchronization using PEEK, UID cursors, and UIDVALIDITY protection.
 - One-file SQLite persistence with idempotent email upserts.
-- XChaCha20-Poly1305 encryption of IMAP passwords using a key kept outside the database.
+- XChaCha20-Poly1305 encryption of IMAP and SMTP passwords using a key kept outside the database.
 - Bearer-protected HTTP JSON API for configuration and application access.
 - Explicit, paged import of recent history without moving the live synchronization cursor.
-- Local streamable HTTP MCP server with seven tools for ChatGPT/Codex automation.
-- Optional Nette and Bootstrap dashboard with priority filters, a sandboxed message preview, and one-click move to IMAP Trash.
+- Local streamable HTTP MCP server for mail workflows and ChatGPT/Codex automation.
+- Optional Nette and Bootstrap dashboard with accounts and folders, priority filters, conversation view, sandboxed message preview and bulk move to IMAP Trash.
 - Local assessments, alerts, invoice metadata, and reply drafts.
-- Optional, explicitly confirmed append to a configured IMAP Drafts folder. ThreadMesh cannot send email.
+- Compose and reply using local drafts, with explicit IMAP Drafts publishing and SMTP sending.
 
 ThreadMesh does not contain an LLM or make decisions itself. ChatGPT/Codex calls the MCP tools, reads unassessed messages, decides what matters, and stores a structured assessment or draft.
 

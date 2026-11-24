@@ -7,6 +7,7 @@ namespace ThreadMesh\Imap\Client;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Throwable;
+use ThreadMesh\Domain\MailFolder;
 use ThreadMesh\Exception\AuthenticationException;
 use ThreadMesh\Exception\ConnectionException;
 use ThreadMesh\Exception\TemporarySourceException;
@@ -86,6 +87,77 @@ final class WebklexImapGateway implements ImapGateway
             return $folders;
         } catch (Throwable $error) {
             throw $this->translate($error, 'Could not list IMAP folders.');
+        }
+    }
+
+    /** @return list<MailFolder> */
+    public function mailFolders(): array
+    {
+        try {
+            $folders = [];
+            $client = $this->requireClient();
+            /** @var array<string, array{delimiter:string,flags:list<string>}> $listing */
+            $listing = $client->getConnection()->folders('', '*')->validatedData();
+            foreach ($listing as $path => $entry) {
+                $folder = new Folder($client, (string) $path, $entry['delimiter'], $entry['flags']);
+                $flags = array_map('strtolower', $entry['flags']);
+                $role = strcasecmp($folder->path, 'INBOX') === 0 ? 'inbox' : null;
+                foreach (['sent', 'drafts', 'trash', 'archive', 'junk'] as $special) {
+                    if (in_array('\\' . $special, $flags, true)) {
+                        $role = $special;
+                        break;
+                    }
+                }
+                $folders[] = new MailFolder($folder->path, $folder->name, $folder->delimiter, $role, !$folder->no_select);
+            }
+            return $folders;
+        } catch (Throwable $error) {
+            throw new TemporarySourceException('Could not list IMAP folders.', 0, $error);
+        }
+    }
+
+    /** @return list<int> */
+    public function folderUids(string $folderId): array
+    {
+        try {
+            $uids = [];
+            foreach ($this->requireFolder($folderId)->messages()->whereAll()->search() as $uid) {
+                if (!is_int($uid) && !(is_string($uid) && ctype_digit($uid))) {
+                    throw new TemporarySourceException('IMAP returned an invalid message UID.');
+                }
+                $uids[] = (int) $uid;
+            }
+            return $uids;
+        } catch (Throwable $error) {
+            throw new TemporarySourceException('Could not verify the current IMAP folder contents.', 0, $error);
+        }
+    }
+
+    /** @return list<MessageData> */
+    public function browseMessages(string $folderId, int $from, int $to, bool $ascending, int $limit): array
+    {
+        if ($from > $to) {
+            return [];
+        }
+        try {
+            $query = $this->requireFolder($folderId)->messages()
+                ->where(sprintf('CUSTOM UID %d:%d', $from, $to))
+                ->limit($limit)
+                ->leaveUnread()
+                ->setFetchFlags(false);
+            $query->setFetchOrder($ascending ? 'asc' : 'desc');
+            $messages = [];
+            foreach ($query->get() as $message) {
+                if ($message instanceof Message && $message->getUid() >= $from && $message->getUid() <= $to) {
+                    $messages[] = $this->mapMessage($message);
+                }
+            }
+            usort($messages, static fn (MessageData $a, MessageData $b): int => $ascending
+                ? $a->uid <=> $b->uid
+                : $b->uid <=> $a->uid);
+            return $messages;
+        } catch (Throwable $error) {
+            throw new TemporarySourceException('Could not load the IMAP folder page.', 0, $error);
         }
     }
 
@@ -238,8 +310,21 @@ final class WebklexImapGateway implements ImapGateway
             $message->hasHTMLBody() ? $message->getHTMLBody() : null,
             DateTimeImmutable::createFromInterface($date),
             $attachments,
-            ['raw' => $message->getHeader()?->raw],
+            [
+                'raw' => $message->getHeader()?->raw,
+                'messageId' => $this->attributeString($message->getMessageId()),
+                'inReplyTo' => $inReplyTo,
+                'replyTo' => $this->addressJson($this->addresses($message->getReplyTo())),
+                'to' => $this->addressJson($this->addresses($message->getTo())),
+                'cc' => $this->addressJson($this->addresses($message->getCc())),
+            ],
         );
+    }
+
+    /** @param list<EmailAddress> $addresses */
+    private function addressJson(array $addresses): string
+    {
+        return json_encode(array_map(static fn (EmailAddress $address): string => $address->address, $addresses), JSON_THROW_ON_ERROR);
     }
 
     /** @return list<EmailAddress> */

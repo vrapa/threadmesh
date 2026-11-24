@@ -63,22 +63,35 @@ final class ThreadMeshApi
         throw new RuntimeException('ThreadMesh did not confirm the message removal.');
     }
 
+    /**
+     * @param array<string, scalar> $query
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function mail(string $resource, array $query = [], string $method = 'GET', array $data = []): array
+    {
+        $suffix = $query === [] ? '' : '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+        return $this->request($method, '/v1/mail/' . $resource . $suffix, $data);
+    }
+
     /** @return array<string, mixed> */
     private function get(string $path): array
     {
         return $this->request('GET', $path);
     }
 
-    /** @return array<string, mixed> */
-    private function request(string $method, string $path): array
+    /** @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function request(string $method, string $path, array $data = []): array
     {
         $context = stream_context_create([
             'http' => [
                 'method' => $method,
                 'header' => "Accept: application/json\r\nContent-Type: application/json\r\nAuthorization: Bearer {$this->token}\r\n",
-                'content' => $method === 'POST' ? '{}' : '',
+                'content' => $method === 'GET' ? '' : json_encode((object) $data, JSON_THROW_ON_ERROR),
                 'ignore_errors' => true,
-                'timeout' => 10,
+                'timeout' => 60,
             ],
         ]);
         $body = @file_get_contents(rtrim($this->baseUrl, '/') . $path, false, $context);
@@ -90,7 +103,9 @@ final class ThreadMeshApi
                     throw new RuntimeException('Zpráva už není v původní složce IMAP. Zkontrolujte koš nebo jiné složky.');
                 }
             }
-            throw new RuntimeException(sprintf('ThreadMesh API request failed (HTTP %d).', $status));
+            $decoded = is_string($body) ? json_decode($body, true) : null;
+            $error = is_array($decoded) ? ($decoded['error'] ?? null) : null;
+            throw new RuntimeException(is_string($error) ? $error : sprintf('ThreadMesh API request failed (HTTP %d).', $status));
         }
         try {
             $decoded = json_decode($body, true, 64, JSON_THROW_ON_ERROR);

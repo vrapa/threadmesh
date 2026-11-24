@@ -156,6 +156,25 @@ SQL);
 
     public function upsert(Item $item): void
     {
+        $this->run(function () use ($item): void {
+            $id = $this->writeItem($item);
+            if ($id !== null) {
+                $this->pdo->prepare('DELETE FROM browsed_emails WHERE email_id = ?')->execute([$id]);
+            }
+        });
+    }
+
+    public function upsertBrowsed(Item $item): void
+    {
+        $existing = $this->storedItemId($item);
+        $id = $this->writeItem($item);
+        if ($existing === null && $id !== null) {
+            $this->pdo->prepare('INSERT INTO browsed_emails (email_id) VALUES (?)')->execute([$id]);
+        }
+    }
+
+    private function writeItem(Item $item): ?string
+    {
         $now = gmdate(DATE_ATOM);
         $statement = $this->pdo->prepare(<<<'SQL'
 INSERT INTO items (
@@ -202,6 +221,26 @@ SQL);
             'created_at' => $now,
             'updated_at' => $now,
         ]);
+        if ($statement->rowCount() !== 1) {
+            return null;
+        }
+        $id = $this->storedItemId($item);
+        if ($id === null) {
+            return null;
+        }
+        if ($item->type->value === 'email') {
+            $this->pdo->prepare('DELETE FROM imap_missing_emails WHERE email_id=?')->execute([$id]);
+            (new ConversationRepository($this->pdo))->index($item->source->accountId, $id, $item->metadata, $item->threadReferences);
+        }
+        return $id;
+    }
+
+    private function storedItemId(Item $item): ?string
+    {
+        $row = $this->fetchOne('SELECT id FROM items WHERE connector=:connector AND account_id=:account AND external_id=:external', [
+            'connector' => $item->source->connector, 'account' => $item->source->accountId, 'external' => $item->source->externalId,
+        ]);
+        return is_string($row['id'] ?? null) ? $row['id'] : null;
     }
 
     /** @return list<array<string, mixed>> */
@@ -209,16 +248,15 @@ SQL);
     {
         $emails = [];
         foreach ($this->fetchAll(
-            'SELECT i.* FROM items i JOIN accounts account ON account.id = i.account_id LEFT JOIN assessments a ON a.email_id = i.id WHERE i.type = :type AND a.email_id IS NULL AND ' . $this->activeEmailSql() . ' ORDER BY i.source_created_at ASC LIMIT :limit',
-            ['type' => 'email', 'limit' => $limit],
+            'SELECT i.* FROM items i JOIN accounts account ON account.id = i.account_id LEFT JOIN assessments a ON a.email_id = i.id WHERE i.type = :type AND a.email_id IS NULL AND i.connector <> :outbound AND NOT EXISTS (SELECT 1 FROM browsed_emails b WHERE b.email_id=i.id) AND ' . MailboxQuery::activeEmailSql() . ' ORDER BY i.source_created_at ASC LIMIT :limit',
+            ['type' => 'email', 'outbound' => 'smtp', 'limit' => $limit],
         ) as $row) {
             $emails[] = $this->hydrateEmail($row);
         }
         return $emails;
     }
 
-    /**
-     * @param list<string> $importance
+    /** @param list<string> $importance
      * @return list<array<string, mixed>>
      */
     public function mailboxEmails(
@@ -230,60 +268,7 @@ SQL);
         ?bool $requiresAction = null,
         int $limit = 100,
     ): array {
-        $where = ['i.type = :type', 'julianday(i.source_created_at) >= julianday(:since)', $this->activeEmailSql()];
-        $parameters = ['type' => 'email', 'since' => $since->format(DATE_ATOM), 'limit' => $limit];
-        if ($until !== null) {
-            $where[] = 'julianday(i.source_created_at) < julianday(:until)';
-            $parameters['until'] = $until->format(DATE_ATOM);
-        }
-        if ($accountId !== null) {
-            $where[] = 'i.account_id = :account_id';
-            $parameters['account_id'] = $accountId;
-        }
-        if ($importance !== []) {
-            $placeholders = [];
-            foreach ($importance as $index => $value) {
-                $parameter = 'importance_' . $index;
-                $placeholders[] = ':' . $parameter;
-                $parameters[$parameter] = $value;
-            }
-            $where[] = 'a.importance IN (' . implode(', ', $placeholders) . ')';
-        }
-        if ($assessed !== null) {
-            $where[] = $assessed ? 'a.email_id IS NOT NULL' : 'a.email_id IS NULL';
-        }
-        if ($requiresAction !== null) {
-            $where[] = 'a.requires_action = :requires_action';
-            $parameters['requires_action'] = $requiresAction ? 1 : 0;
-        }
-
-        $sql = <<<'SQL'
-SELECT i.id, i.account_id, i.title, i.status, i.author_json, i.recipients_json, i.source_created_at,
-       a.importance, a.category, a.summary, a.requires_action, a.due_at,
-       a.amount, a.currency, a.recommended_action, a.reason, a.assessed_at,
-       CASE WHEN a.email_id IS NULL THEN 0 ELSE 1 END AS assessed
-FROM items i
-JOIN accounts account ON account.id = i.account_id
-LEFT JOIN assessments a ON a.email_id = i.id
-SQL;
-        $rows = $this->fetchAll(
-            $sql . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY julianday(i.source_created_at) DESC, i.id DESC LIMIT :limit',
-            $parameters,
-        );
-        foreach ($rows as &$row) {
-            $author = $row['author_json'] ?? null;
-            $row['author'] = is_string($author) ? json_decode($author, true) : null;
-            unset($row['author_json']);
-            $recipients = $row['recipients_json'] ?? null;
-            $row['recipients'] = is_string($recipients) ? json_decode($recipients, true) : [];
-            unset($row['recipients_json']);
-            $row['assessed'] = (bool) ($row['assessed'] ?? false);
-            if ($row['requires_action'] !== null) {
-                $row['requires_action'] = (bool) $row['requires_action'];
-            }
-        }
-        unset($row);
-        return $rows;
+        return (new MailboxQuery($this->pdo))->mailboxEmails($since, $until, $accountId, $importance, $assessed, $requiresAction, $limit);
     }
 
     /** @return array<string, mixed>|null */
@@ -454,39 +439,25 @@ WHERE (a.importance IN ('high', 'critical') OR a.requires_action = 1 OR a.catego
 ORDER BY a.assessed_at DESC
 LIMIT :limit
 SQL;
-        return $this->fetchAll(sprintf($sql, $this->activeEmailSql()), ['limit' => $limit]);
-    }
-
-    private function activeEmailSql(): string
-    {
-        return <<<'SQL'
-NOT EXISTS (SELECT 1 FROM trash_operations t WHERE t.email_id = i.id AND t.status = 'done')
-AND NOT EXISTS (SELECT 1 FROM locally_hidden_emails h WHERE h.email_id = i.id)
-AND (json_extract(account.config_json, '$.trashFolder') IS NULL
-     OR json_extract(i.metadata_json, '$.folder') <> json_extract(account.config_json, '$.trashFolder'))
-AND NOT EXISTS (
-    SELECT 1 FROM trash_operations t
-    JOIN items original ON original.id = t.email_id
-    WHERE original.account_id = i.account_id AND t.status = 'done'
-      AND t.trash_folder = json_extract(i.metadata_json, '$.folder')
-)
-SQL;
+        return $this->fetchAll(sprintf($sql, MailboxQuery::activeEmailSql()), ['limit' => $limit]);
     }
 
     /** @return array<string, mixed> */
     public function createDraft(string $emailId, string $subject, string $bodyText): array
     {
-        if ($this->email($emailId) === null) {
+        $email = $this->email($emailId);
+        if (!is_string($email['account_id'] ?? null)) {
             throw new RuntimeException('The source email was not found.');
         }
         $id = bin2hex(random_bytes(16));
         $now = gmdate(DATE_ATOM);
         $statement = $this->pdo->prepare(
-            'INSERT INTO drafts (id, email_id, subject, body_text, status, created_at, updated_at) VALUES (:id, :email_id, :subject, :body_text, :status, :created_at, :updated_at)',
+            'INSERT INTO drafts (id, email_id, account_id, subject, body_text, status, created_at, updated_at) VALUES (:id, :email_id, :account_id, :subject, :body_text, :status, :created_at, :updated_at)',
         );
         $statement->execute([
             'id' => $id,
             'email_id' => $emailId,
+            'account_id' => $email['account_id'],
             'subject' => $subject,
             'body_text' => $bodyText,
             'status' => 'local',

@@ -165,4 +165,24 @@ Publishing to IMAP is a separate write operation:
 }
 ```
 
-ThreadMesh appends the draft with the `\\Draft` flag. It has no SMTP transport and cannot send the message.
+ThreadMesh appends the draft with the `\\Draft` flag. SMTP submission is a separate mail client operation.
+
+## Mail client
+
+Routes under `/v1/mail/` use the same bearer token as the original API.
+
+| Method and path suffix | Input and result |
+|---|---|
+| `GET accounts`, `GET folders` | Enabled accounts or the IMAP folders for `accountId`, including the hierarchy delimiter. |
+| `POST folder-page` | `accountId`, `folderId` and optional `older`. Loads a bounded page into SQLite and returns `loaded`, `hasOlder`, `hasNewer`. |
+| `GET messages` | Optional `accountId`, `folderId`, `since`, `importance`, `assessed`, `requiresAction`, `cursor`. A folder requires an account. Pass the returned `nextCursor` with the same filters. |
+| `GET conversations/{emailId}` | Messages in the cached account conversation, newest first. |
+| `GET draft-template`, `GET drafts` | New or reply defaults (`accountId`, `emailId`, `replyAll`) or the list of local drafts. |
+| `POST drafts`, `GET drafts/{id}`, `PUT drafts/{id}` | Create, read or edit a local draft. Draft fields include `subject`, `bodyText`, `to`, `cc`, `bcc`. Updates require the current `version`. |
+| `POST drafts/{id}/publish`, `POST drafts/{id}/send` | Accept `version` and `confirmed: true`. Publish to IMAP Drafts or submit over SMTP. |
+| `GET drafts/{id}/delivery`, `POST drafts/{id}/sent-copy` | Inspect delivery or retry the IMAP copy after SMTP acceptance. |
+| `POST trash` | `ids` (one to 50 message IDs) and `confirmed: true`. Returns `moved`, `removed_local` or `failed` per ID. |
+
+Configure sending with `PUT /v1/mail/smtp`. The JSON object has `accountId`, `secret` (SMTP password), and `settings`. Set `host`, `username`, `from` and the IMAP path `sentFolder`. The default is port 587 with `encryption: "starttls"`. Set port 465 and `encryption: "tls"` for implicit TLS. Set `serverSavesCopy: true` when the provider automatically saves a Sent copy. The SMTP password is encrypted separately from the IMAP password.
+
+The delivery result is `sent`, `copy_pending`, `copying`, `sending` or `uncertain`. Review an uncertain result with the mail provider before initiating another send.

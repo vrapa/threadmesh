@@ -6,6 +6,8 @@ namespace ThreadMesh\Imap;
 
 use RuntimeException;
 use Throwable;
+use ThreadMesh\Mail\MailThreadHeaders;
+use Webklex\PHPIMAP\Message;
 use Webklex\PHPIMAP\ClientManager;
 use Webklex\PHPIMAP\Folder;
 
@@ -16,6 +18,13 @@ final class ImapDraftWriter
      * @param array<string, mixed> $draft
      */
     public function save(ImapConfiguration $configuration, string $folderPath, array $email, array $draft): string
+    {
+        $this->append($configuration, $folderPath, $this->mime($configuration->username, $email, $draft), ['\\Draft']);
+        return 'imap:' . $folderPath;
+    }
+
+    /** @param list<string> $flags */
+    public function append(ImapConfiguration $configuration, string $folderPath, string $mime, array $flags, ?string $existingMessageId = null): void
     {
         if (trim($folderPath) === '') {
             throw new RuntimeException('Account configuration field "draftFolder" is required for IMAP draft publishing.');
@@ -38,15 +47,20 @@ final class ImapDraftWriter
                 if (!$folder instanceof Folder) {
                     throw new RuntimeException(sprintf('Configured IMAP draft folder "%s" was not found.', $folderPath));
                 }
-                $folder->appendMessage($this->mime($configuration->username, $email, $draft), ['\\Draft']);
+                if ($existingMessageId !== null) {
+                    $matches = $folder->messages()->whereMessageId($existingMessageId)->fetchBody(false)->leaveUnread()->get();
+                    foreach ($matches as $message) {
+                        if ($message instanceof Message && in_array($existingMessageId, MailThreadHeaders::ids($message->getMessageId()->toString()), true)) {
+                            return;
+                        }
+                    }
+                }
+                $folder->appendMessage($mime, $flags);
             } finally {
                 $client->disconnect();
             }
-            return 'imap:' . $folderPath;
-        } catch (RuntimeException $error) {
-            throw $error;
         } catch (Throwable $error) {
-            throw new RuntimeException('The draft could not be stored on IMAP.', 0, $error);
+            throw new RuntimeException('The message could not be stored on IMAP.', 0, $error);
         }
     }
 

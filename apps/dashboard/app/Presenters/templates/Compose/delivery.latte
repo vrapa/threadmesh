@@ -1,0 +1,19 @@
+{block title}Stav odeslání{/block}
+{block content}
+<h1 class="h3 mb-3">Stav odeslání</h1>
+{switch $delivery['status']}
+    {case 'sent'}<p class="alert alert-success" role="status">Zprávu přijal odesílací server.</p>
+    {case 'copy_pending'}<p class="alert alert-warning" role="status">Zpráva byla odeslána. Kopii v Odeslané poště se zatím nepodařilo uložit.</p>
+    {case 'uncertain'}<p class="alert alert-warning" role="status">Výsledek se nepodařilo ověřit. Před dalším odesláním zkontrolujte poštovní server.</p>
+    {default}<p class="alert alert-info" role="status">Operace probíhá.</p>
+{/switch}
+<div class="d-flex gap-2 flex-wrap">
+    <a n:href="Mailbox:default accountId: $draft['accountId']" class="btn btn-outline-secondary">Zpět do schránky</a>
+    <a n:if="$draft['emailId']" n:href="Conversation:default id: $draft['emailId']" class="btn btn-outline-primary">Zobrazit konverzaci</a>
+    <a n:if="in_array($delivery['status'], ['sending','copying'], true)" n:href="Compose:delivery id: $draft['id']" class="btn btn-outline-secondary">Obnovit stav</a>
+    <form n:if="in_array($delivery['status'], ['copy_pending','copying'], true)" method="post" action="{link Compose:submit id: $draft['id']}">
+        <input type="hidden" name="csrf" value="{$csrf}">
+        <button class="btn btn-primary" name="operation" value="sent-copy">Uložit odeslanou kopii</button>
+    </form>
+</div>
+{/block}

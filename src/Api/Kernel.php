@@ -49,6 +49,9 @@ final class Kernel
         $method = $request->getMethod();
         $path = $request->getPathInfo();
 
+        if (str_starts_with($path, '/v1/mail/')) {
+            return $this->routeMailClient($request, substr($path, strlen('/v1/mail/')));
+        }
         if ($method === 'GET' && $path === '/v1/accounts') {
             return $this->json(['accounts' => $this->service->accounts()]);
         }
@@ -177,6 +180,92 @@ final class Kernel
             return $this->json(['draft' => $this->service->publishDraft($matches[1])]);
         }
 
+        return $this->json(['error' => 'Not found.'], Response::HTTP_NOT_FOUND);
+    }
+
+    private function routeMailClient(Request $request, string $path): Response
+    {
+        $client = $this->service->mailClient();
+        $method = $request->getMethod();
+        $account = $this->queryNullableString($request, 'accountId');
+        if ($method === 'GET' && $path === 'accounts') {
+            return $this->json(['accounts' => $client->mailbox->accounts()]);
+        }
+        if ($method === 'GET' && $path === 'folders' && $account !== null) {
+            return $this->json(['folders' => $client->mailbox->folders($account)]);
+        }
+        if ($method === 'GET' && $path === 'messages') {
+            $since = $this->queryNullableString($request, 'since');
+            $importance = $this->queryNullableString($request, 'importance');
+            return $this->json($client->mailbox->list(
+                $account,
+                $this->queryNullableString($request, 'folderId'),
+                $this->queryNullableString($request, 'cursor'),
+                $since === null ? null : $this->dateTime($since, 'since'),
+                $importance === null ? [] : explode(',', $importance),
+                $this->queryNullableBoolean($request, 'assessed'),
+                $this->queryNullableBoolean($request, 'requiresAction'),
+            ));
+        }
+        if ($method === 'POST' && $path === 'folder-page') {
+            $data = $this->body($request);
+            return $this->json($client->mailbox->loadFolder($this->string($data, 'accountId'), $this->string($data, 'folderId'), $this->boolean($data, 'older', false)));
+        }
+        if ($method === 'GET' && preg_match('#^conversations/([a-f0-9]+)$#D', $path, $matches) === 1) {
+            return $this->json(['conversation' => $client->conversations->forEmail($matches[1])]);
+        }
+        if ($method === 'GET' && $path === 'draft-template') {
+            return $this->json(['draft' => $client->drafts->template($account, $this->queryNullableString($request, 'emailId'), $this->queryNullableBoolean($request, 'replyAll') ?? false)->response()]);
+        }
+        if ($path === 'drafts') {
+            if ($method === 'GET') {
+                return $this->json(['drafts' => $client->drafts->local($account)]);
+            }
+            if ($method === 'POST') {
+                return $this->json(['draft' => $client->drafts->save($this->body($request))->response()], Response::HTTP_CREATED);
+            }
+        }
+        if (preg_match('#^drafts/([a-f0-9]+)(?:/(publish|send|sent-copy|delivery))?$#D', $path, $matches) === 1) {
+            $id = $matches[1];
+            $action = $matches[2] ?? '';
+            if ($method === 'GET' && $action === '') {
+                return $this->json(['draft' => $client->drafts->get($id)->response()]);
+            }
+            if ($method === 'GET' && $action === 'delivery') {
+                return $this->json($client->send->result($id));
+            }
+            if ($method === 'PUT' && $action === '') {
+                return $this->json(['draft' => $client->drafts->save($this->body($request), $id)->response()]);
+            }
+            if ($method === 'POST' && $action !== '' && $action !== 'delivery') {
+                if ($action === 'sent-copy') {
+                    return $this->json($client->send->retryCopy($id));
+                }
+                $data = $this->body($request);
+                $version = $this->integer($data, 'version', 0);
+                $confirmed = $this->boolean($data, 'confirmed', false);
+                return $action === 'publish'
+                    ? $this->json(['draft' => $client->drafts->publish($id, $version, $confirmed)->response()])
+                    : $this->json($client->send->execute($id, $version, $confirmed));
+            }
+        }
+        if ($method === 'POST' && $path === 'trash') {
+            $data = $this->body($request);
+            $ids = $data['ids'] ?? null;
+            if (!is_array($ids) || !array_is_list($ids)) {
+                throw new RuntimeException('ids must be a list of email IDs.');
+            }
+            return $this->json(['results' => $client->trash->execute($ids, $this->boolean($data, 'confirmed', false))]);
+        }
+        if ($method === 'PUT' && $path === 'smtp') {
+            $data = $this->body($request);
+            $settings = $data['settings'] ?? null;
+            if (!is_array($settings)) {
+                throw new RuntimeException('settings must be an object.');
+            }
+            $client->smtp->configure($this->string($data, 'accountId'), $this->configuration($settings), $this->string($data, 'secret'));
+            return $this->json(['configured' => true]);
+        }
         return $this->json(['error' => 'Not found.'], Response::HTTP_NOT_FOUND);
     }
 

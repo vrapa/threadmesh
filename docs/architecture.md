@@ -3,13 +3,15 @@
 ThreadMesh is one Composer package with replaceable internal boundaries:
 
 ```text
-HTTP API ─┐
-          ├─ ThreadMeshService ─ core synchronization ─ IMAP source
-MCP tools ┘          │
-                     └─ encrypted SQLite storage
+Nette dashboard ─ HTTP API ─┬─ ThreadMeshService ─ synchronization and assessments
+MCP tools ──────────────────┤
+                            └─ MailClient ─ mailbox, conversations, drafts, send and Trash
+                                  ├─ SQLite repositories and queries
+                                  ├─ IMAP reads, appends and moves
+                                  └─ SMTP over TLS
 ```
 
-The API configures accounts and exposes stored data. MCP exposes only mail synchronization, reading, assessment, alerts, and drafts; it deliberately does not expose credentials. The AI client is the decision-making layer, not part of this package.
+The dashboard uses Nette presenters for the mailbox, conversation and compose workflows. HTTP and MCP share the backend services. Typed PHP entities and focused SQLite repositories keep storage and transport concerns outside the provider-neutral contracts.
 
 ## Synchronization invariants
 
@@ -23,7 +25,9 @@ The API configures accounts and exposes stored data. MCP exposes only mail synch
 
 ## Write boundary
 
-Normal synchronization is read-only. Reply drafts are first stored locally. A separate operation with explicit confirmation may append a MIME message with the `\\Draft` flag to the account's configured `draftFolder`. There is no SMTP adapter and no send operation.
+Normal synchronization is read-only. Reply drafts are first stored locally. A separate operation with explicit confirmation may append a MIME message with the `\\Draft` flag to the account's configured `draftFolder`. Folder browsing uses its own UIDVALIDITY and position. Messages imported only while browsing stay outside the assessment queue. Conversation links index RFC message references within each account while each IMAP occurrence keeps its own identity.
+
+Sending claims the confirmed draft version in SQLite before connecting to SMTP and records a stable Message-ID. An ambiguous result requires review. After SMTP acceptance, retrying the Sent copy uses IMAP and checks for the same Message-ID before APPEND.
 
 ## Trust boundary
 

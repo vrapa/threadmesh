@@ -16,14 +16,44 @@ use ThreadMesh\Storage\SqliteStore;
 use ThreadMesh\Imap\ImapDraftWriter;
 use ThreadMesh\Imap\ImapTrashMover;
 use ThreadMesh\Imap\TrashMover;
+use ThreadMesh\Mail\BulkTrash;
+use ThreadMesh\Mail\ConversationService;
+use ThreadMesh\Mail\DraftService;
+use ThreadMesh\Mail\MailClient;
+use ThreadMesh\Mail\MailboxService;
+use ThreadMesh\Mail\SendDraft;
+use ThreadMesh\Mail\SymfonySmtpTransport;
+use ThreadMesh\Mail\SmtpTransport;
+use ThreadMesh\Storage\ConversationRepository;
+use ThreadMesh\Storage\DraftRepository;
+use ThreadMesh\Storage\FolderRepository;
+use ThreadMesh\Storage\MailboxQuery;
+use ThreadMesh\Storage\SendRepository;
+use ThreadMesh\Storage\SmtpAccountRepository;
 
 final class Bootstrap
 {
-    public static function create(?string $databasePath = null, ?TrashMover $trashMover = null): ThreadMeshService
+    public static function create(?string $databasePath = null, ?TrashMover $trashMover = null, ?SmtpTransport $smtpTransport = null): ThreadMeshService
     {
         $path = $databasePath ?? self::databasePath();
-        $store = new SqliteStore(new SqliteConnection($path), SecretCipher::fromEnvironment());
+        $connection = new SqliteConnection($path);
+        $cipher = SecretCipher::fromEnvironment();
+        $store = new SqliteStore($connection, $cipher);
         $connectors = new SqliteConnectorProvider($store);
+
+        $writer = new ImapDraftWriter();
+        $trash = new TrashEmail($store, $connectors, $trashMover ?? new ImapTrashMover());
+        $draftRepository = new DraftRepository($connection->pdo);
+        $smtp = new SmtpAccountRepository($connection->pdo, $cipher);
+        $drafts = new DraftService($draftRepository, $store, $connectors, $writer, $smtp);
+        $client = new MailClient(
+            new MailboxService($store, $connectors, new FolderRepository($connection, $store), new MailboxQuery($connection->pdo)),
+            new ConversationService($store, new ConversationRepository($connection->pdo)),
+            $drafts,
+            new SendDraft($drafts, new SendRepository($connection->pdo, $store, $draftRepository), $smtp, $smtpTransport ?? new SymfonySmtpTransport(), $store, $connectors, $writer),
+            new BulkTrash($trash, $store),
+            $smtp,
+        );
 
         return new ThreadMeshService(
             $store,
@@ -31,9 +61,10 @@ final class Bootstrap
             new InitializeAccount($store, $connectors, $store, $store),
             new SynchronizeStream($store, $connectors, $store, $store, $store, $store),
             $connectors,
-            new ImapDraftWriter(),
+            $writer,
             new BackfillStream($store, $connectors, $store, $store, $store),
-            new TrashEmail($store, $connectors, $trashMover ?? new ImapTrashMover()),
+            $trash,
+            client: $client,
         );
     }
 

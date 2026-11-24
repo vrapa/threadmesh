@@ -93,3 +93,13 @@ Backfill používá IMAP PEEK, nemění příznaky zpráv a neposouvá kurzor b�
 Důležitost musí být `low`, `normal`, `high` nebo `critical`. Hodnocení je závěr agenta, nikoli důkaz legitimity odesílatele, faktury nebo přílohy.
 
 Koncept se nejprve ukládá pouze lokálně. Publikování do IMAP vyžaduje samostatný požadavek s `confirmed=true`, přidá příznak `\Draft` a zprávu nikdy neodešle.
+
+## Poštovní klient
+
+Operace pod `/v1/mail/` používají stávající bearer token. `GET accounts` vrátí povolené účty. `GET folders?accountId=…` vrátí jejich složky. `POST folder-page` načte stránku z IMAP podle `accountId`, `folderId` a volby `older`. `GET messages` čte místní přehled. Při stránkování předejte `nextCursor` jako `cursor` se stejnými filtry. `GET conversations/{emailId}` vrátí dosud načtené vlákno.
+
+Koncepty lze vytvářet na `POST drafts`, číst a upravovat na `GET/PUT drafts/{id}`. Úprava vyžaduje aktuální `version`. Pod `drafts/{id}` jsou akce `POST publish` do IMAP Konceptů a `POST send` přes SMTP, obě s `version` a `confirmed: true`. Stav načte `GET delivery` a `POST sent-copy` zopakuje pouze ukládání odeslané kopie. `POST trash` přijímá potvrzený seznam `ids` o nejvýše 50 zprávách a vrací výsledek pro každou.
+
+Odesílání nakonfigurujte přes `PUT /v1/mail/smtp`. Tělo obsahuje `accountId`, `secret` (heslo SMTP) a objekt `settings` s položkami `host`, `username`, `from` a cestou `sentFolder`. Výchozí je port 587 a `encryption: "starttls"`. Pro implicitní TLS zadejte port 465 a `encryption: "tls"`. Pokud poskytovatel automaticky ukládá kopii do Odeslané pošty, nastavte `serverSavesCopy: true`. Heslo SMTP je zašifrované odděleně od hesla IMAP.
+
+Při výsledku `copy_pending` použijte opakování uložení kopie. Při `uncertain` ověřte doručení u poštovního poskytovatele před dalším pokusem. [Úplná specifikace](api.md#mail-client)

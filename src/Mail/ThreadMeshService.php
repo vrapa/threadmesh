@@ -30,8 +30,14 @@ final class ThreadMeshService
         private readonly BackfillStream $backfiller,
         private readonly TrashEmail $trashEmail,
         ?MailHeaderNormalizer $headers = null,
+        private readonly ?MailClient $client = null,
     ) {
         $this->headers = $headers ?? new MailHeaderNormalizer();
+    }
+
+    public function mailClient(): MailClient
+    {
+        return $this->client ?? throw new RuntimeException('The mail client is unavailable.');
     }
 
     /** @param array<string, scalar|null> $configuration */
@@ -220,6 +226,10 @@ final class ThreadMeshService
     /** @return array<string, mixed> */
     public function publishDraft(string $draftId): array
     {
+        if ($this->client !== null) {
+            $draft = $this->client->drafts->get($draftId);
+            return $this->client->drafts->publish($draftId, $draft->version, true)->response();
+        }
         $draft = $this->store->draft($draftId) ?? throw new RuntimeException('Draft was not found.');
         if (($draft['status'] ?? null) !== 'local') {
             throw new RuntimeException('Only a local draft can be published to IMAP.');

@@ -1,0 +1,140 @@
+{block title}Pošta{/block}
+{block content}
+<div class="row g-4">
+    <aside class="col-12 col-md-4 col-xl-3">
+        <nav class="card shadow-sm border-0 p-3 gap-1" aria-label="Schránky a složky">
+            <a n:href="Compose:default accountId: $accountId" class="btn btn-primary mb-2">Nová zpráva</a>
+            <a n:href="Compose:listing accountId: $accountId" class="btn btn-outline-secondary mb-2">Místní koncepty</a>
+            <a n:href="Mailbox:default" class="mail-nav-link {if $accountId === null}active{/if}" aria-current={$accountId === null ? 'page' : null}>Všechny schránky</a>
+            {foreach $accounts as $account}
+                <a n:href="Mailbox:default accountId: $account['id']" class="mail-nav-link fw-semibold {if $accountId === $account['id'] && $folderId === null}active{/if}" aria-current={$accountId === $account['id'] && $folderId === null ? 'page' : null}>{$account['displayName']}</a>
+                {if $accountId === $account['id']}
+                    {foreach $folders as $folder}
+                        <form method="post" action="{link Mailbox:folder}" class="m-0">
+                            <input type="hidden" name="csrf" value="{$csrf}">
+                            <input type="hidden" name="accountId" value="{$accountId}">
+                            {foreach $filters as $name => $value}<input type="hidden" name="{$name}" value="{$value}">{/foreach}
+                            <button type="submit" name="folderId" value="{$folder['id']}" class="mail-nav-link w-100 text-start {if $folderId === $folder['id']}active{/if}" aria-current={$folderId === $folder['id'] ? 'page' : null} disabled={!$folder['selectable']}>
+                                {for $level = 0; $level < min($folder['level'] + 1, 5); $level++}<span class="d-inline-block mail-indent" aria-hidden="true"></span>{/for}
+                                {$folder['displayName']}
+                            </button>
+                        </form>
+                    {/foreach}
+                {/if}
+            {/foreach}
+        </nav>
+    </aside>
+
+    <section class="col-12 col-md-8 col-xl-9" aria-labelledby="mailbox-title">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h1 id="mailbox-title" class="h3 m-0">{$folderLabel ?? 'Přehled pošty'}</h1>
+            {if $folderId !== null}
+                <form method="post" action="{link Mailbox:folder}" class="d-flex flex-wrap gap-2">
+                    <input type="hidden" name="csrf" value="{$csrf}">
+                    <input type="hidden" name="accountId" value="{$accountId}">
+                    <input type="hidden" name="folderId" value="{$folderId}">
+                    {foreach $filters as $name => $value}<input type="hidden" name="{$name}" value="{$value}">{/foreach}
+                    <button class="btn btn-outline-secondary btn-sm" name="older" value="0">Obnovit</button>
+                    <button n:if="$hasOlder" class="btn btn-outline-secondary btn-sm" name="older" value="1">Načíst starší z IMAP</button>
+                </form>
+            {/if}
+        </div>
+
+        <form method="get" action="{link Mailbox:default}" class="card shadow-sm border-0 mb-3 p-3">
+            <input type="hidden" name="accountId" value="{$accountId}">
+            <input type="hidden" name="folderId" value="{$folderId}">
+            <div class="row g-2 align-items-end">
+                <label class="col-6 col-xl form-label mb-0">Období
+                    <select class="form-select form-select-sm" name="days">
+                        {foreach [0 => 'Kdykoli', 1 => '24 hodin', 7 => '7 dní', 14 => '14 dní', 30 => '30 dní'] as $key => $label}
+                            <option value="{$key}" selected={$filters['days'] === $key}>{$label}</option>
+                        {/foreach}
+                    </select>
+                </label>
+                <label class="col-6 col-xl form-label mb-0">Důležitost
+                    <select class="form-select form-select-sm" name="importance">
+                        {foreach ['' => 'Všechny', 'critical' => 'Kritická', 'high' => 'Vysoká', 'normal' => 'Běžná', 'low' => 'Nízká'] as $key => $label}
+                            <option value="{$key}" selected={($filters['importance'] ?? '') === $key}>{$label}</option>
+                        {/foreach}
+                    </select>
+                </label>
+                <label class="col-6 col-xl form-label mb-0">Hodnocení
+                    <select class="form-select form-select-sm" name="assessed">
+                        <option value="">Všechny</option>
+                        <option value="true" selected={$filters['assessed'] === 'true'}>Vyhodnocené</option>
+                        <option value="false" selected={$filters['assessed'] === 'false'}>Nevyhodnocené</option>
+                    </select>
+                </label>
+                <label class="col-6 col-xl form-label mb-0">Vyžaduje akci
+                    <select class="form-select form-select-sm" name="requiresAction">
+                        <option value="">Všechny</option>
+                        <option value="true" selected={$filters['requiresAction'] === 'true'}>Ano</option>
+                        <option value="false" selected={$filters['requiresAction'] === 'false'}>Ne</option>
+                    </select>
+                </label>
+                <div class="col-12 col-xl-auto"><button class="btn btn-dark btn-sm">Filtrovat</button></div>
+            </div>
+        </form>
+
+        {var $failed = []}
+        {if $trashResult}
+            {var $counts = ['moved' => 0, 'removed_local' => 0, 'failed' => 0]}
+            {foreach $trashResult as $entry}
+                {do $counts[$entry['status']]++}
+                {if $entry['status'] === 'failed'}{do $failed[] = $entry['id']}{/if}
+            {/foreach}
+            <div class="alert {if $counts['failed']}alert-warning{else}alert-success{/if}" role="status">
+                V koši {$counts['moved']} · Skryto v přehledu {$counts['removed_local']} · Chyby {$counts['failed']}
+            </div>
+        {/if}
+
+        {if !$emails}
+            <div class="card shadow-sm border-0 p-4 text-body-secondary">Žádné zprávy k zobrazení.</div>
+        {else}
+            {var $labels = ['critical' => 'Kritická', 'high' => 'Vysoká', 'normal' => 'Běžná', 'low' => 'Nízká']}
+            {var $colors = ['critical' => 'danger', 'high' => 'warning', 'normal' => 'primary', 'low' => 'secondary']}
+            {var $accountNames = array_column($accounts, 'displayName', 'id')}
+            <form method="post" action="{link Mailbox:trash}" data-mail-selection class="vstack gap-2">
+                <input type="hidden" name="csrf" value="{$csrf}">
+                <input type="hidden" name="cursor" value="{$cursor}">
+                <input type="hidden" name="accountId" value="{$accountId}">
+                <input type="hidden" name="folderId" value="{$folderId}">
+                {foreach $filters as $name => $value}<input type="hidden" name="{$name}" value="{$value}">{/foreach}
+                <div class="card border-0 shadow-sm p-3 d-flex flex-row flex-wrap gap-3 align-items-center">
+                    <label class="form-check mb-0" hidden data-selection-all><input class="form-check-input" type="checkbox"> Vybrat stránku</label>
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Přesunout do koše</button>
+                    <span class="small text-body-secondary" data-selection-count aria-live="polite"></span>
+                    <noscript><label><input type="checkbox" name="confirmed" value="1" required> Potvrzuji přesun vybraných zpráv</label></noscript>
+                </div>
+                {foreach $emails as $email}
+                    {var $importance = $email['importance']}
+                    <article class="card mail-card shadow-sm border-0 border-start border-{$colors[$importance] ?? 'secondary'}">
+                        <div class="d-flex gap-3 p-3 align-items-start">
+                            <input n:if="$email['connector'] === 'imap'" class="form-check-input mt-1 flex-shrink-0" type="checkbox" name="ids[]" value="{$email['id']}" checked={in_array($email['id'], $failed, true)} aria-label="Vybrat zprávu {$email['title']}">
+                            <a class="text-decoration-none text-body flex-grow-1 mail-link" n:href="Conversation:default id: $email['id'], accountId: $accountId, folderId: $folderId">
+                                <div class="d-flex flex-wrap justify-content-between gap-1 mail-meta">
+                                    <strong>{$email['author']['displayName'] ?? $email['author']['address'] ?? 'Neznámý odesílatel'}</strong>
+                                    <time class="text-body-secondary">{$email['source_created_at']|date:'j. n. Y H:i'}</time>
+                                </div>
+                                <div class="fw-semibold mt-1">{$email['title'] ?: '(bez předmětu)'}</div>
+                                <div class="small text-body-secondary mt-1">
+                                    {if $email['recipients']}Komu {foreach $email['recipients'] as $recipient}{$iterator->first ? '' : ', '}{$recipient['address'] ?? $recipient['displayName'] ?? ''}{/foreach} · {/if}
+                                    {$accountNames[$email['account_id']] ?? $email['account_id']}{if $email['folder_id']} · {$email['folder_id']}{/if}
+                                </div>
+                                <div n:if="$importance || $email['requires_action'] || $email['category']" class="d-flex flex-wrap gap-2 mt-2">
+                                    <span n:if="$importance" class="badge text-bg-{$colors[$importance] ?? 'secondary'}">{$labels[$importance] ?? $importance}</span>
+                                    <span n:if="$email['requires_action']" class="badge text-bg-dark">Vyžaduje akci</span>
+                                    <span n:if="$email['category']" class="badge bg-body-secondary text-body">{$email['category']}</span>
+                                </div>
+                                <p n:if="$email['summary']" class="small text-body-secondary mt-2 mb-0">{$email['summary']}</p>
+                                <p n:if="in_array($email['id'], $failed, true)" class="small text-danger mt-2 mb-0">Přesun se nezdařil.</p>
+                            </a>
+                        </div>
+                    </article>
+                {/foreach}
+            </form>
+        {/if}
+        <a n:if="$nextCursor" n:href="Mailbox:default accountId: $accountId, folderId: $folderId, cursor: $nextCursor, days: $filters['days'], importance: $filters['importance'], assessed: $filters['assessed'], requiresAction: $filters['requiresAction']" class="btn btn-outline-secondary mt-3">Další stránka</a>
+    </section>
+</div>
+{/block}

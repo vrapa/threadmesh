@@ -1,0 +1,17 @@
+{block title}Místní koncepty{/block}
+{block content}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h3 m-0">Místní koncepty</h1>
+    <a n:href="Compose:default accountId: $accountId" class="btn btn-primary">Nová zpráva</a>
+</div>
+<div class="list-group shadow-sm">
+    {foreach $drafts as $draft}
+        <a n:href="Compose:default id: $draft['id']" class="list-group-item list-group-item-action d-flex justify-content-between flex-wrap gap-2">
+            <strong>{$draft['subject'] ?: '(bez předmětu)'}</strong>
+            <time class="text-body-secondary">{$draft['updatedAt']|date:'j. n. Y H:i'}</time>
+        </a>
+    {else}
+        <p class="list-group-item mb-0">Žádné místní koncepty.</p>
+    {/foreach}
+</div>
+{/block}

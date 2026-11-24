@@ -1,0 +1,36 @@
+{block title}{$email['title'] ?: 'Konverzace'}{/block}
+{block content}
+<a n:href="Mailbox:default accountId: $accountId, folderId: $folderId" class="btn btn-sm btn-outline-secondary mb-3">← Zpět na poštu</a>
+<h1 class="h3 mb-3">{$email['title'] ?: '(bez předmětu)'}</h1>
+<div class="vstack gap-3">
+    {foreach $conversation['messages'] as $message}
+        <details class="card border-0 shadow-sm" open={$message['id'] === $email['id']}>
+            <summary class="card-header bg-white py-3 mail-summary">
+                <strong>{$message['author']['displayName'] ?? $message['author']['address'] ?? 'Neznámý odesílatel'}</strong>
+                <span class="small text-body-secondary ms-2">{$message['source_created_at']|date:'j. n. Y H:i'} · {$message['metadata']['folder'] ?? ''}</span>
+                <div class="small mt-1">{$message['title'] ?: '(bez předmětu)'}</div>
+            </summary>
+            <div class="card-body">
+                <p class="small mb-2"><strong>Od</strong> {$message['author']['address'] ?? 'neuvedeno'}<br>
+                    <strong>Komu</strong>
+                    {foreach $message['recipients'] ?? [] as $recipient}{$iterator->first ? '' : ', '}{$recipient['address'] ?? $recipient['displayName'] ?? ''}{else}neuvedeno{/foreach}
+                </p>
+                <p n:if="$message['summary']" class="small">{$message['summary']}</p>
+                <dl n:if="$message['recommended_action'] || $message['due_at'] || $message['amount']" class="small mb-2">
+                    {if $message['recommended_action']}<dt>Doporučení</dt><dd>{$message['recommended_action']}</dd>{/if}
+                    {if $message['due_at']}<dt>Termín</dt><dd>{$message['due_at']|date:'j. n. Y H:i'}</dd>{/if}
+                    {if $message['amount']}<dt>Částka</dt><dd>{$message['amount']} {$message['currency']}</dd>{/if}
+                </dl>
+                <ul n:if="$message['attachments']" class="small mb-3" aria-label="Přílohy">
+                    <li n:foreach="$message['attachments'] as $attachment">{$attachment['name']} <span class="text-body-secondary">({$attachment['mediaType']})</span></li>
+                </ul>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <a n:href="Compose:default emailId: $message['id']" class="btn btn-outline-primary btn-sm">Odpovědět</a>
+                    <a n:href="Compose:default emailId: $message['id'], replyAll: true" class="btn btn-outline-secondary btn-sm">Odpovědět všem</a>
+                </div>
+                <iframe class="message-frame mail-thread-frame w-100 border rounded" loading="lazy" sandbox title="Bezpečný náhled zprávy {$message['title']}" src="{link Dashboard:content id: $message['id']}"></iframe>
+            </div>
+        </details>
+    {/foreach}
+</div>
+{/block}

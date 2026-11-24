@@ -29,6 +29,7 @@
     "ext-sodium": "*",
     "php-mcp/server": "^3.3",
     "symfony/http-foundation": "^7.0",
+    "symfony/mailer": "^7.3",
     "webklex/php-imap": "^6.2"
   },
   "require-dev": {

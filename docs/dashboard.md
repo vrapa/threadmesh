@@ -1,6 +1,6 @@
 # Mail dashboard
 
-ThreadMesh includes an optional read-only web UI implemented as a separate Nette application with Bootstrap 5. It does not add a framework dependency to the provider-neutral package core.
+ThreadMesh includes an optional mail dashboard implemented as a separate Nette application with Bootstrap 5. It does not add a framework dependency to the provider-neutral package core.
 
 ## Start locally
 
@@ -30,7 +30,13 @@ docker compose -f compose.dashboard.yaml down
 - full message detail and attachment metadata;
 - sandboxed HTML message preview with scripts, forms, navigation, and remote resources blocked.
 
-The dashboard is intentionally read-only. It does not assess messages, create drafts, modify IMAP flags, send email, or expose stored credentials.
+
+### Accounts, conversations and sending
+
+- Select a folder in the sidebar to load the latest IMAP messages. **Refresh** and **Load older from IMAP** update the local list. **Next page** moves through cached results. Messages are sorted newest first.
+- The conversation view shows related messages already cached for the account. Reply or reply to all from a specific message. **New message** opens the same editor and **Local drafts** lists unfinished messages.
+- Save the draft and review its recipients, subject and body before sending. Publishing to IMAP Drafts is a separate action. Configure SMTP and the Sent folder before sending. [API setup](api.md#mail-client)
+- Confirm the selected messages to move them to Trash. The result shows moved, hidden locally and failed counts. Open the IMAP Trash folder to see its contents.
 
 ## Security boundary
 

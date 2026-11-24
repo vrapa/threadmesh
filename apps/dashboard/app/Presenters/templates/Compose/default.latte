@@ -1,0 +1,57 @@
+{block title}Zpráva{/block}
+{block content}
+<a n:href="Compose:listing accountId: ($draft['accountId'] ?: null)" class="btn btn-sm btn-outline-secondary mb-3">← Místní koncepty</a>
+<div class="card border-0 shadow-sm mx-auto mail-editor">
+    <div class="card-body p-3 p-md-4">
+        <h1 class="h3 mb-3">{if $editing}{if $draft['emailId']}Odpověď{else}Nová zpráva{/if}{else}Náhled konceptu{/if}</h1>
+        {if $editing}
+            <form method="post" action="{link Compose:save}" class="vstack gap-3">
+                <input type="hidden" name="csrf" value="{$csrf}">
+                <input type="hidden" name="id" value="{$draft['id']}">
+                <input type="hidden" name="emailId" value="{$draft['emailId']}">
+                <input type="hidden" name="version" value="{$draft['version']}">
+                <label class="form-label mb-0">Odesílací účet
+                    {if $draft['emailId'] || $draft['id']}
+                        <input type="hidden" name="accountId" value="{$draft['accountId']}">
+                        <input class="form-control" value="{$accounts[$draft['accountId']] ?? $draft['accountId']}" readonly>
+                    {else}
+                        <select class="form-select" name="accountId" required>
+                            <option value="">Vyberte schránku</option>
+                            <option n:foreach="$accounts as $account => $displayName" value="{$account}" selected={$draft['accountId'] === (string) $account}>{$displayName}</option>
+                        </select>
+                    {/if}
+                </label>
+                {foreach ['to' => 'Komu', 'cc' => 'Kopie', 'bcc' => 'Skrytá kopie'] as $key => $label}
+                    <label class="form-label mb-0">{$label}<input class="form-control" name="{$key}" value="{implode(', ', $draft[$key])}" placeholder="jmeno@example.test"></label>
+                {/foreach}
+                <label class="form-label mb-0">Předmět<input class="form-control" name="subject" value="{$draft['subject']}"></label>
+                <label class="form-label mb-0">Zpráva<textarea class="form-control" rows="10" name="bodyText">{$draft['bodyText']}</textarea></label>
+                <div><button class="btn btn-primary">Uložit a zobrazit náhled</button></div>
+            </form>
+        {else}
+            <dl class="row">
+                <dt class="col-sm-3">Odesílací účet</dt><dd class="col-sm-9">{$accounts[$draft['accountId']] ?? $draft['accountId']}{if $draft['senderAddress']} &lt;{$draft['senderAddress']}&gt;{/if}</dd>
+                <dt class="col-sm-3">Komu</dt><dd class="col-sm-9">{implode(', ', $draft['to']) ?: '—'}</dd>
+                <dt class="col-sm-3">Kopie</dt><dd class="col-sm-9">{implode(', ', $draft['cc']) ?: '—'}</dd>
+                <dt class="col-sm-3">Skrytá kopie</dt><dd class="col-sm-9">{implode(', ', $draft['bcc']) ?: '—'}</dd>
+                <dt class="col-sm-3">Předmět</dt><dd class="col-sm-9">{$draft['subject'] ?: '(bez předmětu)'}</dd>
+            </dl>
+            <div class="border rounded bg-light p-3 mail-text mb-3">{$draft['bodyText']}</div>
+            {if $draft['status'] === 'local'}
+                <form method="post" action="{link Compose:submit id: $draft['id']}" class="d-flex flex-wrap gap-2">
+                    <input type="hidden" name="csrf" value="{$csrf}">
+                    <input type="hidden" name="version" value="{$draft['version']}">
+                    <input type="hidden" name="confirmed" value="1">
+                    <button class="btn btn-primary" name="operation" value="send" disabled={!$draft['to'] && !$draft['cc'] && !$draft['bcc']}>Odeslat</button>
+                    <a n:href="Compose:default id: $draft['id'], edit: true" class="btn btn-outline-secondary">Upravit</a>
+                    <button class="btn btn-outline-secondary" name="operation" value="publish">Uložit do IMAP konceptů</button>
+                </form>
+            {elseif in_array($draft['status'], ['sent', 'sending', 'send_uncertain'], true)}
+                <a n:href="Compose:delivery id: $draft['id']" class="btn btn-outline-primary">Stav odeslání</a>
+            {else}
+                <p class="mb-0" role="status">{$draft['status'] === 'imap_draft' ? 'Uloženo do IMAP konceptů.' : 'Zkontrolujte, zda se koncept uložil ve složce IMAP.'}</p>
+            {/if}
+        {/if}
+    </div>
+</div>
+{/block}

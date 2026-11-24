@@ -11,13 +11,13 @@ ThreadMesh je self-hosted PHP nástroj pro čtení nových IMAP e-mailů a jejic
 - Frameworkově nezávislý doménový model a inkrementální synchronizaci.
 - Read-only IMAP konektor používající PEEK, UID cursor a kontrolu UIDVALIDITY.
 - SQLite databázi v jednom souboru a idempotentní ukládání e-mailů.
-- Šifrování IMAP hesel pomocí XChaCha20-Poly1305.
+- Šifrování hesel IMAP a SMTP pomocí XChaCha20-Poly1305.
 - HTTP JSON API chráněné Bearer tokenem.
 - Výslovný stránkovaný import nedávné historie bez posunu živého synchronizačního kurzoru.
 - Lokální streamable HTTP MCP server pro Codex a další MCP klienty.
-- Volitelné Nette a Bootstrap UI pro čtení schránky, filtrování priorit, bezpečný náhled a přesun zpráv do IMAP koše jedním kliknutím.
+- Volitelné Nette a Bootstrap UI pro procházení schránek a složek, filtrování priorit, čtení konverzací, bezpečný náhled a hromadný přesun do IMAP koše.
 - Hodnocení e-mailů, upozornění, údaje o fakturách a lokální koncepty.
-- Volitelné uložení potvrzeného konceptu do IMAP Drafts. ThreadMesh neumí e-mail odeslat.
+- Editor nových zpráv a odpovědí, místní koncepty, uložení do IMAP Konceptů a odeslání přes SMTP po potvrzení.
 
 ThreadMesh sám neobsahuje jazykový model. Rozhodování provádí připojený ChatGPT/Codex nebo jiný agent prostřednictvím MCP nástrojů.
 
