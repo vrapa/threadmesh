@@ -93,17 +93,22 @@ SQL;
             $parameters['requires_action'] = $requiresAction ? 1 : 0;
         }
 
+        // Use the index that matches the page order so SQLite can stop at LIMIT.
+        $source = 'items i';
+        if ($browsing) {
+            $source .= ' INDEXED BY ' . ($folderId === null ? 'mailbox_page' : 'mailbox_folder_page');
+        }
         $sql = <<<'SQL'
 SELECT i.id, i.connector, i.account_id, json_extract(i.metadata_json, '$.folder') AS folder_id, i.title, i.status, i.author_json, i.recipients_json, i.source_created_at,
        a.importance, a.category, a.summary, a.requires_action, a.due_at,
        a.amount, a.currency, a.recommended_action, a.reason, a.assessed_at,
        CASE WHEN a.email_id IS NULL THEN 0 ELSE 1 END AS assessed
-FROM items i
+FROM %s
 JOIN accounts account ON account.id = i.account_id
 LEFT JOIN assessments a ON a.email_id = i.id
 SQL;
         $rows = $this->fetchAll(
-            $sql . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY julianday(i.source_created_at) DESC, i.id DESC LIMIT :limit',
+            sprintf($sql, $source) . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY julianday(i.source_created_at) DESC, i.id DESC LIMIT :limit',
             $parameters,
         );
         foreach ($rows as &$row) {
@@ -131,7 +136,7 @@ AND (json_extract(account.config_json, '$.trashFolder') IS NULL
      OR json_extract(i.metadata_json, '$.folder') <> json_extract(account.config_json, '$.trashFolder'))
 AND NOT EXISTS (
     SELECT 1 FROM trash_operations t
-    JOIN items original ON original.id = t.email_id
+    CROSS JOIN items original ON original.id = t.email_id
     WHERE original.account_id = i.account_id AND t.status = 'done'
       AND t.trash_folder = json_extract(i.metadata_json, '$.folder')
 )
